@@ -1,151 +1,59 @@
 import streamlit as st
 import pandas as pd
-import math
-from pathlib import Path
+import folium
+from streamlit_folium import st_folium
 
-# Set the title and favicon that appear in the Browser's tab bar.
-st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
-)
+# 1. 페이지 설정
+st.set_page_config(page_title="전국 배구장 지도", layout="wide")
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+st.title("🏐 전국 주요 배구장 위치 검색")
+st.write("우리 동네 근처의 배구 경기장을 찾아보세요!")
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+# 2. 샘플 데이터 (실제 프로젝트 시 공공데이터 CSV를 로드하세요)
+# 실제 데이터 사용 시: data = pd.read_csv('volleyball_courts.csv')
+data = pd.DataFrame([
+    {"이름": "장충체육관", "지역": "서울", "lat": 37.5582, "lon": 127.0068, "설명": "우리카드, GS칼텍스 홈구장"},
+    {"이름": "인천계양체육관", "지역": "인천", "lat": 37.5401, "lon": 126.7371, "설명": "대한항공, 흥국생명 홈구장"},
+    {"이름": "수원실내체육관", "지역": "경기도", "lat": 37.2982, "lon": 127.0104, "설명": "한국전력, 현대건설 홈구장"},
+    {"이름": "의정부체육관", "지역": "경기도", "lat": 37.7533, "lon": 127.0253, "설명": "KB손해보험 홈구장"},
+    {"이름": "천안유관순체육관", "지역": "충청도", "lat": 36.8202, "lon": 127.1293, "설명": "현대캐피탈 홈구장"},
+    {"이름": "대전충무실내체육관", "지역": "대전", "lat": 36.3175, "lon": 127.4304, "설명": "삼성화재, 정관장 홈구장"},
+    {"이름": "광주페퍼스타디움", "지역": "광주", "lat": 35.1332, "lon": 126.8778, "설명": "페퍼저축은행 홈구장"},
+])
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
+# 3. 사이드바 필터링
+st.sidebar.header("🔍 검색 필터")
+region_list = ["전체"] + sorted(data["지역"].unique().tolist())
+selected_region = st.sidebar.selectbox("지역을 선택하세요", region_list)
 
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
+if selected_region != "전체":
+    filtered_data = data[data["지역"] == selected_region]
+else:
+    filtered_data = data
 
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
+# 4. 지도 생성
+# 지도의 초기 중심점 설정 (데이터의 평균 위치)
+m = folium.Map(location=[filtered_data["lat"].mean(), filtered_data["lon"].mean()], zoom_start=7)
 
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
-    )
+# 마커 추가
+for i, row in filtered_data.iterrows():
+    folium.Marker(
+        location=[row["lat"], row["lon"]],
+        popup=f"<b>{row['이름']}</b><br>{row['설명']}",
+        tooltip=row["이름"],
+        icon=folium.Icon(color="blue", icon="info-sign")
+    ).add_to(m)
 
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
+# 5. 레이아웃 배치
+col1, col2 = st.columns([3, 1])
 
-    return gdp_df
+with col1:
+    # 지도 출력
+    st_folium(m, width=800, height=600)
 
-gdp_df = get_gdp_data()
-
-# -----------------------------------------------------------------------------
-# Draw the actual page
-
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
-
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
-
-# Add some spacing
-''
-''
-
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
-
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
-
-''
-''
-
-
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
-
-st.header(f'GDP in {to_year}', divider='gray')
-
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
-        else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
-
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+with col2:
+    st.subheader("📍 경기장 목록")
+    for i, row in filtered_data.iterrows():
+        st.markdown(f"**{row['이름']}**")
+        st.caption(f"{row['지역']} | {row['설명']}")
+        st.divider()
